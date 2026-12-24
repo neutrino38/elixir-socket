@@ -269,14 +269,14 @@ defmodule Socket.Web do
       # The final frame is delivered as one message: the owner of a %Socket.Web{}
       # is handed messages, not frames.
       {:ok, {:fragmented, :end, data}} ->
-        gather(self, [data | fragments], size + byte_size(data), true)
+        gather(self, prepend_fragment(fragments, data), size + byte_size(data), true)
 
       {:ok, {:fragmented, :continuation, data}} ->
-        gather(self, [data | fragments], size + byte_size(data), false)
+        gather(self, prepend_fragment(fragments, data), size + byte_size(data), false)
 
       # First frame of a fragmented message (opcode :text or :binary).
       {:ok, {:fragmented, _opcode, data}} ->
-        gather(self, [data], byte_size(data), false)
+        gather(self, prepend_fragment([], data), byte_size(data), false)
 
       # ---- control frames ---------------------------------------------------
       # §5.5.3: the pong MUST carry the application data of the ping it answers.
@@ -310,6 +310,12 @@ defmodule Socket.Web do
         closed(self, reason)
     end
   end
+
+  # Do not retain empty fragments: their list cells would grow without bound
+  # while `size` stays unchanged. Every retained fragment has at least one byte,
+  # so a finite `max_size` bounds the reassembly metadata as well as the payload.
+  defp prepend_fragment(fragments, <<>>), do: fragments
+  defp prepend_fragment(fragments, data), do: [data | fragments]
 
   defp gather(self, fragments, size, final?) do
     cond do

@@ -124,6 +124,48 @@ defmodule Socket.WebRecvTest do
       assert Socket.Web.recv(server, timeout: 1_000) == {:ok, {:close, :message_too_big, ""}}
     end
 
+    test "empty fragments do not grow reassembly memory or change the message" do
+      {client, server} =
+        pair(connect: [max_size: 10, mode: :active, process: self()])
+
+      reader = client.active_pid
+
+      memory = fn ->
+        :erlang.garbage_collect(reader)
+        {:memory, size} = Process.info(reader, :memory)
+        size
+      end
+
+      synchronize = fn ->
+        Socket.Web.ping!(server, "sync")
+        assert Socket.Web.recv(server, timeout: 1_000) == {:ok, {:pong, "sync"}}
+      end
+
+      synchronize.()
+      before_memory = memory.()
+
+      Socket.Web.send!(server, {:fragmented, :binary, ""})
+
+      for _ <- 2..20_000 do
+        Socket.Web.send!(server, {:fragmented, :continuation, ""})
+      end
+
+      synchronize.()
+      after_memory = memory.()
+
+      assert after_memory <= before_memory + 65_536,
+             "reader memory grew from #{before_memory} to #{after_memory} bytes"
+
+      Socket.Web.send!(server, {:fragmented, :end, bytes(10)})
+      assert_receive {:web, %Socket.Web{}, data}, 1_000
+      assert data == bytes(10)
+
+      Socket.Web.send!(server, {:fragmented, :binary, bytes(4)})
+      Socket.Web.send!(server, {:fragmented, :end, ""})
+      assert_receive {:web, %Socket.Web{}, data}, 1_000
+      assert data == bytes(4)
+    end
+
     test "a protocol error closes the connection with 1002" do
       {_client, server} = pair(connect: [mode: :active, process: self()])
 
