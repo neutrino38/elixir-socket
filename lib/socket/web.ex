@@ -74,9 +74,9 @@ defmodule Socket.Web do
     end
   )
 
-  # Decoding must accept a code outside the registered set: RFC 6455 §7.4.2
-  # leaves 3000-4999 to applications and libraries, and raising on one turns a
-  # peer's clean close into a crash of the reader process.
+  # RFC 6455 §7.4.2 leaves 3000-4999 to applications and libraries, so a code
+  # outside the registered set is legal on both ends. Raising on one while
+  # decoding would turn a peer's clean close into a crash of the reader process.
   defp close_code(code) when is_integer(code), do: code
 
   defmacrop known?(n) do
