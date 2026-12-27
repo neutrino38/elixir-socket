@@ -36,6 +36,11 @@ defmodule Socket.SSL do
   * `:password` the password to use to decrypt certificates
   * `:renegotiation` if it's set to `:secure` renegotiation will be secured
   * `:ciphers` is a list of ciphers to allow
+  * `:signature_algs` is the list of signature algorithms to allow, as `:ssl`
+    takes it. Given alone, it applies to certificates too, and a client leaves
+    the `signature_algorithms_cert` extension out of its hello
+  * `:signature_algs_cert` is the list of signature algorithms to allow in
+    certificates, when it differs from `:signature_algs`
   * `:advertised_protocols` is a list of strings representing the advertised
     protocols for NPN
   * `:preferred_protocols` is a list of strings representing the preferred next
@@ -420,6 +425,8 @@ defmodule Socket.SSL do
         {:password, _} -> true
         {:renegotiation, _} -> true
         {:ciphers, _} -> true
+        {:signature_algs, _} -> true
+        {:signature_algs_cert, _} -> true
         {:depth, _} -> true
         {:identity, _} -> true
         {:versions, _} -> true
@@ -546,6 +553,12 @@ defmodule Socket.SSL do
 
         {:ciphers, ciphers} ->
           [{:ciphers, ciphers}]
+
+        {:signature_algs, algs} ->
+          [{:signature_algs, algs}]
+
+        {:signature_algs_cert, algs} ->
+          [{:signature_algs_cert, algs}]
 
         {:depth, depth} ->
           [{:depth, depth}]

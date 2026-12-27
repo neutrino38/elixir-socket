@@ -30,4 +30,59 @@ defmodule Socket.SSLTest do
 
     Socket.close(listener)
   end
+
+  describe "signature algorithms" do
+    @signature_algorithms 13
+    @signature_algorithms_cert 50
+
+    test "signature_algs alone sets the list and sends no signature_algorithms_cert" do
+      extensions = client_hello_extensions(signature_algs: [:ecdsa_secp256r1_sha256])
+
+      assert extensions[@signature_algorithms] == <<2::16, 0x0403::16>>
+      refute Map.has_key?(extensions, @signature_algorithms_cert)
+    end
+
+    test "signature_algs_cert is sent as its own list" do
+      extensions =
+        client_hello_extensions(
+          signature_algs: [:ecdsa_secp256r1_sha256],
+          signature_algs_cert: [:rsa_pkcs1_sha256]
+        )
+
+      assert extensions[@signature_algorithms] == <<2::16, 0x0403::16>>
+      assert extensions[@signature_algorithms_cert] == <<2::16, 0x0401::16>>
+    end
+  end
+
+  # The extensions of the hello a client sends, by number. The server is a plain
+  # TCP one: it reads the hello and hangs up.
+  defp client_hello_extensions(options) do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false, ip: @loopback])
+    {:ok, port} = :inet.port(listener)
+
+    client =
+      Task.async(fn ->
+        Socket.SSL.connect(
+          @loopback,
+          port,
+          [verify: false, timeout: 2_000, versions: [:"tlsv1.3", :"tlsv1.2"]] ++ options
+        )
+      end)
+
+    {:ok, socket} = :gen_tcp.accept(listener, 2_000)
+    {:ok, <<22, _version::16, length::16>>} = :gen_tcp.recv(socket, 5, 2_000)
+    {:ok, hello} = :gen_tcp.recv(socket, length, 2_000)
+    :gen_tcp.close(socket)
+    :gen_tcp.close(listener)
+    assert {:error, _} = Task.await(client)
+
+    <<1, _length::24, _legacy_version::16, _random::binary-size(32), id_size,
+      _id::binary-size(id_size), ciphers_size::16, _ciphers::binary-size(ciphers_size),
+      compression_size, _compression::binary-size(compression_size), extensions_size::16,
+      extensions::binary-size(extensions_size)>> = hello
+
+    for <<type::16, size::16, value::binary-size(size) <- extensions>>,
+      into: %{},
+      do: {type, value}
+  end
 end
